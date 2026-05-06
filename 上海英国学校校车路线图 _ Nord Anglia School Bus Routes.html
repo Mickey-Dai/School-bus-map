@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>上海英国学校校车路线图 | Nord Anglia School Bus Routes</title>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js">
+    </script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        }
+        #map {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 100%;
+            background-color: #f0f0f0;
+        }
+        .map-title {
+            position: absolute;
+            top: 10px;
+            left: 60px;
+            z-index: 1000;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 8px 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+            pointer-events: none;
+            border-left: 5px solid #1a3a5c;
+        }
+        .map-title h2 {
+            margin: 0;
+            font-size: 1.2rem;
+            color: #1a3a5c;
+            font-weight: 600;
+        }
+        .map-title p {
+            margin: 2px 0 0;
+            font-size: 0.8rem;
+            color: #666;
+        }
+        .legend-panel {
+            position: absolute;
+            bottom: 30px;
+            left: 10px;
+            z-index: 1000;
+            background: rgba(255, 255, 255, 0.92);
+            padding: 10px 12px;
+            border-radius: 10px;
+            box-shadow: 0 2px 12px rgba(0, 0, 0, 0.2);
+            max-height: 70vh;
+            overflow-y: auto;
+            max-width: 340px;
+            font-size: 0.8rem;
+        }
+        .legend-panel h4 {
+            margin: 0 0 8px;
+            font-size: 0.9rem;
+            color: #1a3a5c;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 4px;
+        }
+        .legend-filter {
+            margin-bottom: 8px;
+        }
+        .legend-filter select {
+            width: 100%;
+            padding: 5px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            font-size: 0.8rem;
+            background: white;
+        }
+        .route-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        .route-tag {
+            padding: 3px 8px;
+            border-radius: 12px;
+            cursor: pointer;
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: white;
+            border: 2px solid transparent;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+        .route-tag:hover {
+            transform: scale(1.05);
+            border-color: #333;
+        }
+        .route-tag.active {
+            border-color: #000;
+            box-shadow: 0 0 8px rgba(0, 0, 0, 0.4);
+            transform: scale(1.08);
+        }
+        .info-popup {
+            font-size: 0.75rem;
+            line-height: 1.4;
+        }
+        .info-popup strong {
+            color: #1a3a5c;
+            font-size: 0.85rem;
+        }
+        .school-marker {
+            font-size: 1rem;
+            font-weight: bold;
+            color: #c41e3a;
+            text-shadow: 0 0 4px white;
+        }
+        @media (max-width: 600px) {
+            .legend-panel {
+                bottom: 10px;
+                left: 2px;
+                max-width: 260px;
+                font-size: 0.7rem;
+            }
+            .map-title {
+                top: 5px;
+                left: 40px;
+                padding: 5px 12px;
+            }
+            .map-title h2 {
+                font-size: 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    <div class="map-title">
+        <h2>🚌 上海英国学校浦西校区 · 校车路线图</h2>
+        <p>The British International School Shanghai, Puxi Campus | 2025-2026 Term 3</p>
+    </div>
+    <div class="legend-panel" id="legendPanel">
+        <h4>📍 路线筛选 / Route Filter</h4>
+        <div class="legend-filter">
+            <select id="routeSelect">
+                <option value="all">✅ 显示全部路线 (All 30 Routes)</option>
+            </select>
+        </div>
+        <div id="routeTags" class="route-list"></div>
+        <p style="margin-top:6px;font-size:0.7rem;color:#888;">点击路线标签筛选 | Click tag to filter</p>
+        <p style="margin:2px 0;font-size:0.7rem;color:#888;">🏫 红点 = 学校位置 | Red = School</p>
+    </div>
+
+    <script>
+        // 学校坐标 (浦西校区, approximate coordinates based on description)
+        const SCHOOL_LAT = 31.212;
+        const SCHOOL_LNG = 121.32;
+        const SCHOOL_NAME = "The British International School Shanghai, Puxi Campus";
+
+        // 校车路线颜色表 (30条路线)
+        const ROUTE_COLORS = [
+            "#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231",
+            "#911eb4", "#42d4f4", "#f032e6", "#bfef45", "#fabed4",
+            "#469990", "#dcbeff", "#9A6324", "#800000", "#aaffc3",
+            "#808000", "#ffd8b1", "#000075", "#a9a9a9", "#ff6f61",
+            "#1e90ff", "#ff1493", "#00ced1", "#daa520", "#8a2be2",
+            "#2e8b57", "#b22222", "#4682b4", "#d2691e", "#556b2f"
+        ];
+
+        // 所有校车路线数据 (从PDF提取)
+        const busRoutes = [
+            { id: 1, name: "Bus 1 静安 Jing'an", area: "静安 Jing'an", stops: [
+                { name: "OCT Shanghai 华侨城西北门", lat: 31.246, lng: 121.428, et: "7:10", petd: "4:50" },
+                { name: "常德路余姚路公交站", lat: 31.240, lng: 121.432, et: "7:13", petd: "4:45" },
+                { name: "苏堤春晓名苑", lat: 31.236, lng: 121.425, et: "7:15", petd: "4:25" }
+            ]},
+            { id: 2, name: "Bus 2 南翔 Nanxiang", area: "南翔 Nanxiang", stops: [
+                { name: "白金汉邸 Bai Jin Han Di", lat: 31.296, lng: 121.302, et: "7:15", petd: "4:45" },
+                { name: "加州花园 California Garden", lat: 31.262, lng: 121.335, et: "7:45", petd: "4:15" },
+                { name: "馨昌佳苑 Xinchang Garden", lat: 31.248, lng: 121.332, et: "8:05", petd: "4:10" },
+                { name: "西郊河畔家园 Lakegarden West", lat: 31.243, lng: 121.328, et: "8:10", petd: "4:00" }
+            ]},
+            { id: 3, name: "Bus 3 普陀 Putuo", area: "普陀 Putuo", stops: [
+                { name: "中鹰·黑森林", lat: 31.272, lng: 121.398, et: "7:10", petd: "4:35" },
+                { name: "星光城 Xinguangyu", lat: 31.262, lng: 121.405, et: "7:15", petd: "4:32" },
+                { name: "长风雅仕名邸", lat: 31.234, lng: 121.392, et: "7:30", petd: "4:25" },
+                { name: "中海紫御 同普路688弄", lat: 31.228, lng: 121.380, et: "7:35", petd: "4:22" }
+            ]},
+            { id: 4, name: "Bus 4 新天地+旧法租界", area: "新天地+旧法租界", stops: [
+                { name: "浦江公馆", lat: 31.224, lng: 121.492, et: "7:00", petd: "4:55" },
+                { name: "翠湖天地雅苑", lat: 31.219, lng: 121.475, et: "7:05", petd: "4:33" },
+                { name: "雅诗阁 Ascott Huaihai Rd", lat: 31.218, lng: 121.465, et: "7:10", petd: "4:40" },
+                { name: "合富公寓", lat: 31.210, lng: 121.445, et: "7:25", petd: "4:25" },
+                { name: "华山花园", lat: 31.215, lng: 121.430, et: "7:30", petd: "4:20" }
+            ]},
+            { id: 5, name: "Bus 5 闵行 Minhang", area: "闵行 Minhang", stops: [
+                { name: "春申万科假日风景", lat: 31.105, lng: 121.395, et: "6:55", petd: "4:35" },
+                { name: "嘉和花苑", lat: 31.125, lng: 121.405, et: "7:05", petd: "4:50" },
+                { name: "阳明国际花苑", lat: 31.138, lng: 121.395, et: "7:35", petd: "4:45" },
+                { name: "皇都花园", lat: 31.152, lng: 121.372, et: "7:45", petd: "4:30" }
+            ]},
+            { id: 6, name: "Bus 6 旧法租界 FFC", area: "旧法租界", stops: [
+                { name: "瑞金新苑", lat: 31.205, lng: 121.462, et: "7:05", petd: "5:10" },
+                { name: "嘉御庭 Stanford Residence", lat: 31.207, lng: 121.450, et: "7:15", petd: "4:45" },
+                { name: "吴兴路淮海中路", lat: 31.210, lng: 121.444, et: "7:25", petd: "4:35" },
+                { name: "华山丽苑 Belgravia Place", lat: 31.215, lng: 121.428, et: "7:30", petd: "4:30" }
+            ]},
+            { id: 7, name: "Bus 7 徐家汇+长宁", area: "徐家汇+长宁", stops: [
+                { name: "东方曼哈顿", lat: 31.198, lng: 121.432, et: "7:15", petd: "4:25" },
+                { name: "虹桥府邸", lat: 31.206, lng: 121.418, et: "7:25", petd: "4:30" },
+                { name: "新华世纪园", lat: 31.212, lng: 121.410, et: "7:30", petd: "5:00" },
+                { name: "金桥大厦", lat: 31.216, lng: 121.395, et: "7:35", petd: "4:25" },
+                { name: "西郊华庭", lat: 31.210, lng: 121.375, et: "7:45", petd: "4:20" }
+            ]},
+            { id: 8, name: "Bus 8 旧法租界 FFC", area: "旧法租界", stops: [
+                { name: "金园 Jinyuan 安福路", lat: 31.215, lng: 121.443, et: "7:15", petd: "4:30" },
+                { name: "嘉里华庭 Central Residences", lat: 31.218, lng: 121.435, et: "7:24", petd: "4:25" },
+                { name: "东方雅苑北门", lat: 31.220, lng: 121.430, et: "7:25", petd: "4:20" },
+                { name: "华敏国际", lat: 31.222, lng: 121.422, et: "7:30", petd: "4:15" }
+            ]},
+            { id: 9, name: "Bus 9 松江 Songjiang", area: "松江 Songjiang", stops: [
+                { name: "新南路1号", lat: 31.128, lng: 121.268, et: "7:10", petd: "4:25" },
+                { name: "贝尚湾", lat: 31.155, lng: 121.300, et: "7:30", petd: "4:35" },
+                { name: "依云郡", lat: 31.170, lng: 121.305, et: "7:50", petd: "4:10" },
+                { name: "御泓苑公馆", lat: 31.178, lng: 121.310, et: "8:00", petd: "4:05" }
+            ]},
+            { id: 10, name: "Bus 10 古北+田林", area: "古北+田林", stops: [
+                { name: "海上名门公寓", lat: 31.168, lng: 121.410, et: "7:10", petd: "4:50" },
+                { name: "田林花苑", lat: 31.175, lng: 121.405, et: "7:15", petd: "4:45" },
+                { name: "古北中央公园", lat: 31.198, lng: 121.388, et: "7:25", petd: "4:40" },
+                { name: "美丽华花园 Merlia Garden", lat: 31.195, lng: 121.378, et: "7:35", petd: "4:10" }
+            ]},
+            { id: 11, name: "Bus 11 静安 Jing'an", area: "静安 Jing'an", stops: [
+                { name: "四方新城", lat: 31.228, lng: 121.458, et: "7:15", petd: "4:30" },
+                { name: "石门一路 延安中路公交站", lat: 31.230, lng: 121.462, et: "7:20", petd: "4:25" },
+                { name: "静安四季苑", lat: 31.233, lng: 121.460, et: "7:20", petd: "4:20" },
+                { name: "上海商城", lat: 31.232, lng: 121.452, et: "7:30", petd: "4:00" }
+            ]},
+            { id: 12, name: "Bus 12 松江 Songjiang", area: "松江 Songjiang", stops: [
+                { name: "佘山高尔夫郡", lat: 31.098, lng: 121.198, et: "7:05", petd: "5:00" },
+                { name: "绿地海珀风华", lat: 31.115, lng: 121.210, et: "7:20", petd: "4:50" },
+                { name: "泷湾苑", lat: 31.130, lng: 121.225, et: "7:30", petd: "4:40" },
+                { name: "中海翡翠湖岸", lat: 31.145, lng: 121.240, et: "7:40", petd: "4:30" },
+                { name: "香水湾", lat: 31.160, lng: 121.260, et: "7:50", petd: "4:20" }
+            ]},
+            { id: 13, name: "Bus 13 长宁 Changning", area: "长宁 Changning", stops: [
+                { name: "路易凯旋宫/凯欣家园", lat: 31.218, lng: 121.408, et: "7:15", petd: "4:35" },
+                { name: "春天花园", lat: 31.220, lng: 121.388, et: "7:25", petd: "4:25" },
+                { name: "天山河畔 Oasis Riviera", lat: 31.215, lng: 121.375, et: "7:35", petd: "4:15" }
+            ]},
+            { id: 14, name: "Bus 14 虹桥 Hongqiao", area: "虹桥 Hongqiao", stops: [
+                { name: "奥订宫廷别墅", lat: 31.185, lng: 121.355, et: "7:15", petd: "4:35" },
+                { name: "古北尚公馆", lat: 31.182, lng: 121.365, et: "7:18", petd: "4:15" },
+                { name: "奥森花园", lat: 31.180, lng: 121.370, et: "7:20", petd: "4:10" },
+                { name: "嘉年别墅", lat: 31.178, lng: 121.360, et: "7:25", petd: "4:20" },
+                { name: "富宏花园", lat: 31.182, lng: 121.350, et: "7:28", petd: "4:30" },
+                { name: "虹桥花苑", lat: 31.188, lng: 121.345, et: "7:30", petd: "4:25" }
+            ]},
+            { id: 15, name: "Bus 15 龙柏 Longbai", area: "龙柏 Longbai", stops: [
+                { name: "风度国际", lat: 31.175, lng: 121.355, et: "7:20", petd: "4:25" },
+                { name: "锦绣江南", lat: 31.172, lng: 121.365, et: "7:33", petd: "4:15" },
+                { name: "金斯花园", lat: 31.170, lng: 121.372, et: "7:38", petd: "4:10" }
+            ]},
+            { id: 16, name: "Bus 16 虹桥 Hongqiao", area: "虹桥 Hongqiao", stops: [
+                { name: "西郊宾馆花园别墅", lat: 31.205, lng: 121.348, et: "7:25", petd: "4:25" },
+                { name: "明苑 Elegant Garden", lat: 31.200, lng: 121.340, et: "7:30", petd: "4:20" },
+                { name: "温莎花园 Windsor Park", lat: 31.208, lng: 121.335, et: "7:35", petd: "4:30" },
+                { name: "温莎豪园 Windsor Place", lat: 31.210, lng: 121.332, et: "7:35", petd: "4:30" },
+                { name: "绿谷别墅", lat: 31.215, lng: 121.328, et: "7:40", petd: "4:35" },
+                { name: "复地御西郊", lat: 31.210, lng: 121.322, et: "7:45", petd: "4:40" },
+                { name: "满庭芳", lat: 31.218, lng: 121.315, et: "7:47", petd: "4:45" }
+            ]},
+            { id: 17, name: "Bus 17 古北 Gubei", area: "古北 Gubei", stops: [
+                { name: "伦敦广场 Oriental London", lat: 31.205, lng: 121.385, et: "7:25", petd: "4:40" },
+                { name: "古北上城", lat: 31.200, lng: 121.378, et: "7:30", petd: "4:28" },
+                { name: "名都城二期 Mandarin City Phase 2", lat: 31.195, lng: 121.372, et: "7:35", petd: "4:30" }
+            ]},
+            { id: 18, name: "Bus 18 徐泾 Xujing", area: "徐泾 Xujing", stops: [
+                { name: "西郊景苑", lat: 31.188, lng: 121.285, et: "7:40", petd: "4:00" },
+                { name: "西郊紫郡别墅", lat: 31.185, lng: 121.278, et: "7:45", petd: "4:05" },
+                { name: "大华西郊别墅", lat: 31.182, lng: 121.272, et: "7:47", petd: "4:10" },
+                { name: "西郊华城", lat: 31.178, lng: 121.265, et: "7:52", petd: "4:15" },
+                { name: "中建锦绣天地", lat: 31.190, lng: 121.280, et: "8:05", petd: "3:50" }
+            ]},
+            { id: 19, name: "Bus 19 徐泾 Xujing", area: "徐泾 Xujing", stops: [
+                { name: "湖畔佳苑 Lakeside Villas", lat: 31.175, lng: 121.275, et: "7:45", petd: "4:00" },
+                { name: "叠翠别墅/海天花园", lat: 31.172, lng: 121.280, et: "7:48", petd: "4:03" },
+                { name: "久事西郊花园", lat: 31.168, lng: 121.285, et: "7:53", petd: "4:06" },
+                { name: "久事西郊名墅(北门)", lat: 31.165, lng: 121.290, et: "7:58", petd: "4:10" }
+            ]},
+            { id: 20, name: "Bus 20 徐泾 Xujing", area: "徐泾 Xujing", stops: [
+                { name: "南山雨果", lat: 31.160, lng: 121.268, et: "7:40", petd: "4:05" },
+                { name: "圣堡 Le Chambord", lat: 31.155, lng: 121.275, et: "7:46", petd: "4:09" },
+                { name: "观庭 Dream House", lat: 31.152, lng: 121.280, et: "7:48", petd: "4:10" },
+                { name: "沁风雅泾", lat: 31.148, lng: 121.285, et: "7:53", petd: "4:15" },
+                { name: "灿辉晶典", lat: 31.145, lng: 121.290, et: "7:55", petd: "4:20" }
+            ]},
+            { id: 21, name: "Bus 21 徐泾 Xujing", area: "徐泾 Xujing", stops: [
+                { name: "绿中海 Green Villa", lat: 31.175, lng: 121.260, et: "7:55", petd: "4:00" }
+            ]},
+            { id: 22, name: "Bus 22 徐泾 Xujing", area: "徐泾 Xujing", stops: [
+                { name: "圣地维拉", lat: 31.185, lng: 121.265, et: "7:30", petd: "4:15" },
+                { name: "招商虹桥公馆", lat: 31.190, lng: 121.272, et: "7:40", petd: "4:10" },
+                { name: "仁恒西郊", lat: 31.195, lng: 121.278, et: "7:50", petd: "4:00" }
+            ]},
+            { id: 23, name: "Bus 23 长宁 Changning", area: "长宁 Changning", stops: [
+                { name: "虹桥豪苑 Shanghai Apartment", lat: 31.210, lng: 121.400, et: "7:20", petd: "4:35" },
+                { name: "虹桥华庭 南门", lat: 31.208, lng: 121.392, et: "7:25", petd: "4:10" },
+                { name: "仁恒河滨花园", lat: 31.212, lng: 121.382, et: "7:35", petd: "4:05" }
+            ]},
+            { id: 24, name: "Bus 24 古北 Gubei", area: "古北 Gubei", stops: [
+                { name: "圣美邸", lat: 31.202, lng: 121.408, et: "7:20", petd: "4:30" },
+                { name: "古北国际广场", lat: 31.198, lng: 121.398, et: "7:25", petd: "4:35" },
+                { name: "国际花园&瑞士花园", lat: 31.195, lng: 121.392, et: "7:30", petd: "4:40" }
+            ]},
+            { id: 25, name: "Bus 25 古北 Gubei", area: "古北 Gubei", stops: [
+                { name: "金色贝拉维&古北强生", lat: 31.200, lng: 121.388, et: "7:25", petd: "4:40" },
+                { name: "华丽家族古北花园&古北玛瑙园", lat: 31.197, lng: 121.385, et: "7:30", petd: "4:45" },
+                { name: "四季晶园", lat: 31.192, lng: 121.380, et: "7:35", petd: "4:20" },
+                { name: "名都城一期", lat: 31.188, lng: 121.375, et: "7:38", petd: "4:25" }
+            ]},
+            { id: 26, name: "Bus 26 徐泾 Xujing", area: "徐泾 Xujing", stops: [
+                { name: "万科时一区", lat: 31.205, lng: 121.295, et: "7:50", petd: "4:10" },
+                { name: "马德里洋房 Palacio De Madrid", lat: 31.210, lng: 121.288, et: "8:05", petd: "4:00" }
+            ]},
+            { id: 27, name: "Bus 27 华漕 Huacao", area: "华漕 Huacao", stops: [
+                { name: "瑞生花园 Risen Garden", lat: 31.225, lng: 121.280, et: "8:05", petd: "3:50" },
+                { name: "丰尚国际公寓", lat: 31.230, lng: 121.275, et: "8:08", petd: "3:55" },
+                { name: "金臣别墅 Kingdom Place", lat: 31.235, lng: 121.270, et: "8:10", petd: "4:00" },
+                { name: "丽华雅苑 Leewah Gardens", lat: 31.238, lng: 121.265, et: "8:20", petd: "4:05" }
+            ]},
+            { id: 28, name: "Bus 28 华漕 Huacao", area: "华漕 Huacao", stops: [
+                { name: "万科红郡一期&二期", lat: 31.232, lng: 121.285, et: "8:00", petd: "4:05" },
+                { name: "林茵湖畔东区", lat: 31.228, lng: 121.290, et: "8:10", petd: "4:00" },
+                { name: "林茵湖畔西区", lat: 31.225, lng: 121.295, et: "8:10", petd: "4:00" }
+            ]},
+            { id: 29, name: "Bus 29 华漕 Huacao", area: "华漕 Huacao", stops: [
+                { name: "网球俱乐部 Shanghai Racquet Club", lat: 31.235, lng: 121.275, et: "8:00", petd: "3:50" }
+            ]},
+            { id: 30, name: "Bus 30 华漕 Huacao", area: "华漕 Huacao", stops: [
+                { name: "网球俱乐部 Shanghai Racquet Club", lat: 31.235, lng: 121.275, et: "8:00", petd: "3:50" }
+            ]}
+        ];
+
+        // 初始化地图
+        const map = L.map('map').setView([31.200, 121.380], 12);
+
+        // 添加地图图层
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | Map for Nord Anglia School Puxi',
+            maxZoom: 18,
+            subdomains: 'abcd'
+        }).addTo(map);
+
+        // 学校标记
+        const schoolIcon = L.divIcon({
+            className: 'school-marker',
+            html: '🏫',
+            iconSize: [32, 32],
+            iconAnchor: [16, 32],
+            popupAnchor: [0, -36]
+        });
+
+        const schoolMarker = L.marker([SCHOOL_LAT, SCHOOL_LNG], { icon: schoolIcon })
+            .addTo(map)
+            .bindPopup(`
+                <div class="info-popup">
+                    <strong>🏫 ${SCHOOL_NAME}</strong><br>
+                    上海英国学校浦西校区<br>
+                    <em>目的地 / Destination</em>
+                </div>
+            `);
+
+        // 存储所有路线图层
+        const routeLayers = {};
+        const allStopMarkers = [];
+        let activeRouteId = 'all';
+
+        // 生成路线颜色
+        function getRouteColor(routeId) {
+            return ROUTE_COLORS[(routeId - 1) % ROUTE_COLORS.length];
+        }
+
+        // 绘制单条路线
+        function drawRoute(route) {
+            const color = getRouteColor(route.id);
+            const layerGroup = L.layerGroup();
+            const latlngs = [];
+
+            // 添加站点并连线到学校
+            route.stops.forEach((stop, index) => {
+                const stopLatLng = [stop.lat, stop.lng];
+                latlngs.push(stopLatLng);
+
+                // 站点标记
+                const stopMarker = L.circleMarker(stopLatLng, {
+                    radius: 7,
+                    fillColor: color,
+                    color: '#333',
+                    weight: 1.5,
+                    fillOpacity: 0.85
+                }).bindPopup(`
+                    <div class="info-popup">
+                        <strong>📍 ${stop.name}</strong><br>
+                        🚌 <b>Bus ${route.id}</b> · ${route.area}<br>
+                        ⏰ 早 ET: ${stop.et} | 晚 PETD: ${stop.petd}<br>
+                        <em>点击路线标签可高亮</em>
+                    </div>
+                `);
+                layerGroup.addLayer(stopMarker);
+                allStopMarkers.push({ marker: stopMarker, routeId: route.id });
+            });
+
+            // 添加学校坐标
+            latlngs.push([SCHOOL_LAT, SCHOOL_LNG]);
+
+            // 绘制路线线段
+            const polyline = L.polyline(latlngs, {
+                color: color,
+                weight: 3.5,
+                opacity: 0.75,
+                dashArray: '8, 6',
+                lineJoin: 'round'
+            }).bindPopup(`
+                <div class="info-popup">
+                    <strong>🚌 Bus ${route.id}</strong><br>
+                    区域: ${route.area}<br>
+                    站点数: ${route.stops.length} stops<br>
+                    <em>虚线连接至学校</em>
+                </div>
+            `);
+            polyline.setStyle({ dashArray: '8, 6' });
+            layerGroup.addLayer(polyline);
+
+            routeLayers[route.id] = { group: layerGroup, color: color };
+            return layerGroup;
+        }
+
+        // 绘制所有路线
+        function drawAllRoutes() {
+            busRoutes.forEach(route => {
+                const layer = drawRoute(route);
+                layer.addTo(map);
+            });
+        }
+
+        // 筛选路线
+        function filterRoutes(routeId) {
+            activeRouteId = routeId;
+
+            // 隐藏/显示路线图层
+            Object.keys(routeLayers).forEach(id => {
+                const layerData = routeLayers[id];
+                if (routeId === 'all' || parseInt(id) === routeId) {
+                    map.addLayer(layerData.group);
+                    layerData.group.eachLayer(layer => {
+                        if (layer instanceof L.CircleMarker) {
+                            layer.setStyle({ fillOpacity: 0.9, radius: 7, weight: 2 });
+                        } else if (layer instanceof L.Polyline) {
+                            layer.setStyle({ opacity: 0.9, weight: 4.5 });
+                        }
+                    });
+                } else {
+                    map.removeLayer(layerData.group);
+                }
+            });
+
+            // 更新标签高亮
+            document.querySelectorAll('.route-tag').forEach(tag => {
+                const tagRouteId = tag.getAttribute('data-route-id');
+                if (routeId === 'all' || tagRouteId === routeId.toString()) {
+                    tag.classList.add('active');
+                } else {
+                    tag.classList.remove('active');
+                }
+            });
+
+            // 如果筛选单条路线，调整地图视野
+            if (routeId !== 'all') {
+                const route = busRoutes.find(r => r.id === routeId);
+                if (route && route.stops.length > 0) {
+                    const allCoords = route.stops.map(s => [s.lat, s.lng]);
+                    allCoords.push([SCHOOL_LAT, SCHOOL_LNG]);
+                    const bounds = L.latLngBounds(allCoords);
+                    map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+                }
+            } else {
+                map.setView([31.200, 121.380], 12);
+            }
+        }
+
+        // 构建UI
+        function buildUI() {
+            const routeSelect = document.getElementById('routeSelect');
+            const routeTagsDiv = document.getElementById('routeTags');
+
+            // 填充下拉菜单
+            busRoutes.forEach(route => {
+                const option = document.createElement('option');
+                option.value = route.id;
+                option.textContent = `Bus ${route.id} - ${route.name}`;
+                routeSelect.appendChild(option);
+            });
+
+            // 创建路线标签
+            busRoutes.forEach(route => {
+                const tag = document.createElement('span');
+                tag.className = 'route-tag active';
+                tag.setAttribute('data-route-id', route.id);
+                tag.textContent = `B${route.id}`;
+                tag.style.backgroundColor = getRouteColor(route.id);
+                tag.title = `${route.name} (${route.stops.length} stops)`;
+                tag.addEventListener('click', () => {
+                    const currentFilter = activeRouteId === route.id ? 'all' : route.id;
+                    routeSelect.value = currentFilter;
+                    filterRoutes(currentFilter);
+                });
+                routeTagsDiv.appendChild(tag);
+            });
+
+            // 下拉菜单事件
+            routeSelect.addEventListener('change', (e) => {
+                const val = e.target.value;
+                filterRoutes(val === 'all' ? 'all' : parseInt(val));
+            });
+        }
+
+        // 初始化
+        drawAllRoutes();
+        buildUI();
+
+        // 添加图例说明
+        console.log('🚌 上海英国学校校车路线图已加载 | 共 ' + busRoutes.length + ' 条路线');
+        console.log('点击左侧路线标签可筛选单条路线，或使用下拉菜单选择');
+        console.log('地图中虚线连接各站点至学校(红点)');
+    </script>
+</body>
+</html>
